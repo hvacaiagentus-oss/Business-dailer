@@ -1,0 +1,15 @@
+{
+  "name": "twilio-browser-dialer",
+  "version": "1.0.0",
+  "description": "Simple browser-based outbound dialer using Twilio Voice SDK",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "body-parser": "^1.20.2",
+    "twilio": "^5.0.0",
+    "dotenv": "^16.4.5"
+  }
+}

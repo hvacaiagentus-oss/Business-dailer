@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>My Business Dialer</title>
+<script src="https://sdk.twilio.com/js/voice/releases/2.11.1/twilio.min.js"></script>
+<style>
+  :root {
+    --bg: #0f172a;
+    --card: #1e293b;
+    --accent: #22c55e;
+    --accent-hover: #16a34a;
+    --danger: #ef4444;
+    --danger-hover: #dc2626;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --key-bg: #334155;
+    --key-bg-hover: #475569;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--bg);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    color: var(--text);
+    padding: 20px;
+  }
+  .phone {
+    width: 100%;
+    max-width: 340px;
+    background: var(--card);
+    border-radius: 24px;
+    padding: 28px 24px;
+    box-shadow: 0 20px 50px rgba(0,0,0,0.4);
+  }
+  h1 {
+    font-size: 15px;
+    font-weight: 600;
+    text-align: center;
+    margin: 0 0 4px;
+    color: var(--muted);
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+  }
+  #status {
+    text-align: center;
+    font-size: 13px;
+    margin-bottom: 20px;
+    color: var(--muted);
+    min-height: 18px;
+  }
+  #status.ready { color: var(--accent); }
+  #status.error { color: var(--danger); }
+  #status.oncall { color: #fbbf24; }
+
+  #display {
+    width: 100%;
+    background: transparent;
+    border: none;
+    color: var(--text);
+    font-size: 28px;
+    text-align: center;
+    padding: 12px 0 20px;
+    letter-spacing: 1px;
+    outline: none;
+  }
+
+  .keypad {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+    margin-bottom: 24px;
+  }
+  .key {
+    aspect-ratio: 1;
+    border-radius: 50%;
+    border: none;
+    background: var(--key-bg);
+    color: var(--text);
+    font-size: 22px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background 0.15s;
+    user-select: none;
+  }
+  .key:hover { background: var(--key-bg-hover); }
+  .key:active { transform: scale(0.95); }
+  .key .sub {
+    display: block;
+    font-size: 9px;
+    letter-spacing: 1px;
+    color: var(--muted);
+  }
+
+  .actions {
+    display: flex;
+    gap: 12px;
+    justify-content: center;
+  }
+  .btn {
+    flex: 1;
+    padding: 14px;
+    border: none;
+    border-radius: 14px;
+    font-size: 15px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  .btn-call { background: var(--accent); color: #052e12; }
+  .btn-call:hover { background: var(--accent-hover); }
+  .btn-hangup { background: var(--danger); color: #fff; display: none; }
+  .btn-hangup:hover { background: var(--danger-hover); }
+  .btn-clear { background: var(--key-bg); color: var(--text); flex: 0 0 56px; }
+  .btn-clear:hover { background: var(--key-bg-hover); }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+</style>
+</head>
+<body>
+
+<div class="phone">
+  <h1>Business Dialer</h1>
+  <div id="status">Loading…</div>
+
+  <input id="display" placeholder="+1 555 123 4567" inputmode="tel" />
+
+  <div class="keypad" id="keypad">
+    <button class="key" data-digit="1">1</button>
+    <button class="key" data-digit="2">2<span class="sub">ABC</span></button>
+    <button class="key" data-digit="3">3<span class="sub">DEF</span></button>
+    <button class="key" data-digit="4">4<span class="sub">GHI</span></button>
+    <button class="key" data-digit="5">5<span class="sub">JKL</span></button>
+    <button class="key" data-digit="6">6<span class="sub">MNO</span></button>
+    <button class="key" data-digit="7">7<span class="sub">PQRS</span></button>
+    <button class="key" data-digit="8">8<span class="sub">TUV</span></button>
+    <button class="key" data-digit="9">9<span class="sub">WXYZ</span></button>
+    <button class="key" data-digit="*">*</button>
+    <button class="key" data-digit="0">0<span class="sub">+</span></button>
+    <button class="key" data-digit="#">#</button>
+  </div>
+
+  <div class="actions">
+    <button class="btn btn-clear" id="clearBtn">⌫</button>
+    <button class="btn btn-call" id="callBtn" disabled>Call</button>
+    <button class="btn btn-hangup" id="hangupBtn">Hang Up</button>
+  </div>
+</div>
+
+<script>
+  const statusEl = document.getElementById('status');
+  const display = document.getElementById('display');
+  const callBtn = document.getElementById('callBtn');
+  const hangupBtn = document.getElementById('hangupBtn');
+  const clearBtn = document.getElementById('clearBtn');
+  const keypad = document.getElementById('keypad');
+
+  let device, activeCall;
+
+  function setStatus(text, cls) {
+    statusEl.textContent = text;
+    statusEl.className = cls || '';
+  }
+
+  async function initDevice() {
+    try {
+      const res = await fetch('/token');
+      const data = await res.json();
+
+      device = new Twilio.Device(data.token, {
+        codecPreferences: ['opus', 'pcmu'],
+      });
+
+      device.on('registered', () => {
+        setStatus('Ready to call', 'ready');
+        callBtn.disabled = false;
+      });
+
+      device.on('error', (err) => {
+        setStatus('Error: ' + err.message, 'error');
+      });
+
+      device.on('incoming', (call) => {
+        call.reject(); // this dialer is outbound-only
+      });
+
+      await device.register();
+    } catch (err) {
+      setStatus('Failed to load: ' + err.message, 'error');
+    }
+  }
+
+  keypad.addEventListener('click', (e) => {
+    const btn = e.target.closest('.key');
+    if (!btn) return;
+    display.value += btn.dataset.digit;
+    if (activeCall) activeCall.sendDigits(btn.dataset.digit);
+  });
+
+  clearBtn.addEventListener('click', () => {
+    display.value = display.value.slice(0, -1);
+  });
+
+  callBtn.addEventListener('click', async () => {
+    const number = display.value.trim();
+    if (!number) return;
+
+    setStatus('Calling ' + number + '…', 'oncall');
+    callBtn.style.display = 'none';
+    hangupBtn.style.display = 'block';
+
+    activeCall = await device.connect({ params: { To: number } });
+
+    activeCall.on('accept', () => setStatus('On call with ' + number, 'oncall'));
+    activeCall.on('disconnect', endCallUI);
+    activeCall.on('cancel', endCallUI);
+  });
+
+  hangupBtn.addEventListener('click', () => {
+    if (activeCall) activeCall.disconnect();
+  });
+
+  function endCallUI() {
+    setStatus('Ready to call', 'ready');
+    callBtn.style.display = 'block';
+    hangupBtn.style.display = 'none';
+    activeCall = null;
+  }
+
+  initDevice();
+</script>
+
+</body>
+</html>
