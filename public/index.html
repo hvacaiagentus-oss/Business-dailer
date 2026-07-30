@@ -207,6 +207,16 @@
     display.value = display.value.slice(0, -1);
   });
 
+  async function refreshTokenAndDevice() {
+    const res = await fetch('/token');
+    const data = await res.json();
+    if (device) {
+      device.updateToken(data.token);
+    } else {
+      device = new Twilio.Device(data.token, { codecPreferences: ['opus', 'pcmu'] });
+    }
+  }
+
   callBtn.addEventListener('click', async () => {
     const number = display.value.trim();
     if (!number) return;
@@ -214,6 +224,9 @@
     setStatus('Calling ' + number + '…', 'oncall');
     callBtn.style.display = 'none';
     hangupBtn.style.display = 'block';
+
+    // Always get a brand-new token right before dialing, so it can never be expired.
+    await refreshTokenAndDevice();
 
     activeCall = await device.connect({ params: { To: number } });
 
